@@ -2,13 +2,16 @@
 
 A fully-typed TypeScript wrapper for the [Hostaway API](https://api.hostaway.com/documentation).
 
+Aligned with the public API reference including its changelog entry of 2026-11-03.
+See [Reference status](#reference-status) for the points that still need a check against the live API.
+
 ## Features
 
 - **OAuth 2.0 Authentication** - Automatic token management with caching and refresh
-- **Complete API Coverage** - Listings, reservations, calendar, conversations, webhooks, tasks, coupons, and financial reporting
+- **Complete API Coverage** - Every section of the public reference: listings, reservations, calendar, conversations and message templates, webhooks, tasks, coupons, finance, reviews, guest payments, users and more
 - **Full TypeScript Support** - Comprehensive type definitions for all requests and responses
 - **Error Handling** - Structured error objects with status codes, request IDs, and details
-- **Automatic Retries** - Exponential backoff for rate limits (429) and server errors (5xx) on GET requests
+- **Automatic Retries** - Rate limits (429) follow Hostaway's `X-RateLimit-Retry-After`, doubling with jitter inside a wait budget; server errors (5xx) use a short backoff. Both on GET requests only
 - **Configurable** - Custom timeouts, fetch implementations, and logging
 
 ## Installation
@@ -70,6 +73,19 @@ const client = new HostawayClient({
 ```
 
 The client automatically handles token acquisition, caching, and refresh.
+
+Hostaway tokens are valid for 24 months and the API asks clients not to request a
+new one per process or per call. The client therefore:
+
+- reads the expiry from the token (a JWT) and replaces it shortly before it runs out;
+- waits one second before the first use of a newly issued token, as the API requires
+  (`tokenActivationDelayMs`, default `1000`);
+- treats a `403` as a possibly expired or revoked token: it keeps the current token,
+  requests a replacement at most once every five minutes and repeats the request once
+  if a different token came back. Any other `403` is reported unchanged.
+
+For long-running or multi-process deployments, store the token and hand it in through
+a [custom token provider](#custom-token-provider).
 
 ### Pre-existing Access Token
 
@@ -253,20 +269,36 @@ const { result } = await client.conversations.list({
   limit: 10,
 });
 
+// Conversations of one reservation
+const { result } = await client.conversations.listForReservation(12345);
+
 // Get a conversation
 const { result } = await client.conversations.get(12345);
 
-// List messages in a conversation
-const { result } = await client.conversations.listMessages(12345);
+// List messages in a conversation (only sent messages by default)
+const { result } = await client.conversations.listMessages(12345, {
+  limit: 50,
+  offset: 0,
+  includeScheduledMessages: true,
+});
 
 // Get a specific message
 const { result } = await client.conversations.getMessage(12345, 67890);
 
-// Send a message
+// Send a message (own rate limit: 30 per minute per account)
 const { result } = await client.conversations.createMessage(12345, {
   body: 'Welcome to your stay!',
+  communicationType: 'channel',
 });
+
+// Message templates, plain or with the placeholders of a reservation filled in
+const { result } = await client.messageTemplates.list({ listingMapId: 40160 });
+const { result } = await client.messageTemplates.listForReservation(12345);
 ```
+
+A message carries `body`, `isIncoming` (0/1), `communicationType`
+(`email` / `channel` / `sms` / `whatsapp`), `status`, `date`, `sentChannelDate`,
+`sentUsingHostaway` and `attachments`. URLs of private attachments expire after 7 days.
 
 ### Common
 
@@ -449,6 +481,49 @@ const listingFinancialsReport = await client.financial.listingFinancialsReport({
 });
 ```
 
+### Further resources
+
+Each of these follows the same pattern; the method names mirror the reference.
+
+| Property | Covers |
+| --- | --- |
+| `client.messageTemplates` | Message templates, also with filled placeholders per reservation |
+| `client.seasonalRules` | Seasonal rules and their intervals |
+| `client.customFields` | Custom fields (and the deprecated reservation custom fields) |
+| `client.paymentCards` | Reservation payment cards |
+| `client.ownerStatements` | Owner statements |
+| `client.expenses` | Expenses and extras |
+| `client.reviews` | Reviews, including responding to a review |
+| `client.guestPayments` | Guest charges, offline charges and refunds, auto-payment rules |
+| `client.users`, `client.userGroups` | Users and groups |
+| `client.taxSettings` | Account and listing tax settings |
+| `client.stripe` | Stripe publishable key and setup intent |
+
+Existing resources gained the endpoints added to the reference since early 2026, for
+example `reservations.listLogs`, `reservations.cancel`, `reservations.reportNoShow`,
+`listings.addImages`, the listing fee-setting, agreement and pricing-setting methods,
+`financial.calculateReservationPrice` and the cancellation policy write methods on
+`client.common`.
+
+## Reference status
+
+The wrapper follows the written reference. These points could not be settled from the
+reference alone and have not been confirmed against the live API:
+
+- Boolean query parameters are sent as `1`/`0`. The reference documents this for
+  `includeResources`; for parameters it types as `bool` (`hasHostReply`, `preview`,
+  `isStarred`, `isArchived`, `isPinned`, `hasUnreadConversationMessages`,
+  `isBookingEngineActive`) the wire format is not stated.
+- Webhook log paths follow the reference's casing: `/reservationWebhooklogs` and
+  `/conversationMessageWebhooklogs`, but `/unifiedWebhookLogs`.
+- Finance reports are sent as form data with `key[]` arrays, as the parameter tables say;
+  the reference's own examples are not consistent about it.
+- `customFields.list` uses `/customFields`; the reference's method line names another path.
+- `users.get` is typed as returning one user; the reference's example shows an array.
+- `listings.updateFeeSetting` uses `/listingFeeSettings/{listingId}/{feeSettingId}` and
+  `listings.deleteAgreement` uses `/listingAgreement/{listingId}`, as the examples show;
+  the reference's method lines for both differ.
+
 ## Error Handling
 
 All API errors are thrown as `HostawayError` instances:
@@ -476,6 +551,7 @@ try {
 - `TIMEOUT` - Request exceeded the configured timeout
 - `ABORTED` - Request was aborted via signal
 - `FETCH_ERROR` - Network or fetch error
+- `RETRY_BUDGET_EXHAUSTED` - A rate-limit wait would have run past the request deadline
 
 ## TypeScript Support
 
@@ -512,6 +588,7 @@ const client = new HostawayClient({
   baseUrl: 'https://api.hostaway.com/v1',  // API base URL
   timeoutMs: 30000,                         // Request timeout (default: 30s)
   maxRetries: 2,                            // Max retry attempts (default: 2)
+  tokenActivationDelayMs: 1000,             // Wait before using a new token (default: 1s)
   userAgent: 'MyApp/1.0',                   // Custom User-Agent header
   includeResources: true,                   // Include related resources
   fetch: customFetch,                       // Custom fetch implementation

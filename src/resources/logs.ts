@@ -16,14 +16,23 @@ export class LogsResource {
     this.client = client;
   }
 
+  /**
+   * Path casing follows the reference, which writes `reservationWebhooklogs`
+   * (lower-case `logs`) in every example and in its `GET` line.
+   */
   listReservationWebhookLogs(
     params?: ReservationWebhookLogListParams
   ): Promise<ApiResponse<ReservationWebhookLog[]>> {
-    return this.client.request('GET', '/reservationWebhookLogs', {
+    return this.client.request('GET', '/reservationWebhooklogs', {
       query: params,
     });
   }
 
+  /**
+   * The reference contradicts itself for this path (`unifiedWebhookLogs` in
+   * the shell example, `unifiedWebhookId` in the `GET` line); the path used
+   * here is the pre-existing one and matches the shell example.
+   */
   listUnifiedWebhookLogs(
     params?: UnifiedWebhookLogListParams
   ): Promise<ApiResponse<UnifiedWebhookLog[]>> {
@@ -32,10 +41,15 @@ export class LogsResource {
     });
   }
 
+  /**
+   * Path casing follows the reference, which writes
+   * `conversationMessageWebhooklogs` (lower-case `logs`) in every example and
+   * in its `GET` line.
+   */
   listConversationMessageWebhookLogs(
     params?: ConversationMessageWebhookLogListParams
   ): Promise<ApiResponse<ConversationMessageWebhookLog[]>> {
-    return this.client.request('GET', '/conversationMessageWebhookLogs', {
+    return this.client.request('GET', '/conversationMessageWebhooklogs', {
       query: params,
     });
   }

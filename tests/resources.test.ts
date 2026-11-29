@@ -170,7 +170,7 @@ describe('CalendarResource', () => {
     expect(parsed.pathname).toBe('/listings/7/calendar');
     expect(parsed.searchParams.get('startDate')).toBe('2024-01-01');
     expect(parsed.searchParams.get('endDate')).toBe('2024-01-10');
-    expect(parsed.searchParams.get('includeResources')).toBe('true');
+    expect(parsed.searchParams.get('includeResources')).toBe('1');
     expect(init?.method).toBe('GET');
 
     fetchMock.mockClear();
@@ -225,7 +225,7 @@ describe('ConversationsResource', () => {
     expect(parsed.pathname).toBe('/conversations');
     expect(parsed.searchParams.get('reservationId')).toBe('10');
     expect(parsed.searchParams.get('limit')).toBe('2');
-    expect(parsed.searchParams.get('includeResources')).toBe('true');
+    expect(parsed.searchParams.get('includeResources')).toBe('1');
     expect(init?.method).toBe('GET');
 
     fetchMock.mockClear();
@@ -242,7 +242,7 @@ describe('ConversationsResource', () => {
     expect(parsed.pathname).toBe('/conversations/55/messages');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toMatchObject({
-      message: 'Hello there',
+      body: 'Hello there',
     });
   });
 
@@ -292,7 +292,7 @@ describe('IncludeResources overrides', () => {
     await client.listings.list({ limit: 1, includeResources: false });
     [url] = fetchMock.mock.calls[0];
     parsed = new URL(url as string);
-    expect(parsed.searchParams.getAll('includeResources')).toEqual(['false']);
+    expect(parsed.searchParams.getAll('includeResources')).toEqual(['0']);
 
     fetchMock.mockClear();
     await client.listings.list({ limit: 1, includeResources: ['photos'] });
@@ -441,7 +441,7 @@ describe('LogsResource', () => {
     });
     let [url, init] = fetchMock.mock.calls[0];
     let parsed = new URL(url as string);
-    expect(parsed.pathname).toBe('/reservationWebhookLogs');
+    expect(parsed.pathname).toBe('/reservationWebhooklogs');
     expect(parsed.searchParams.get('limit')).toBe('5');
     expect(parsed.searchParams.get('reservationId')).toBe('12');
     expect(parsed.searchParams.get('listingMapId')).toBe('55');
@@ -463,7 +463,7 @@ describe('LogsResource', () => {
     });
     [url, init] = fetchMock.mock.calls[0];
     parsed = new URL(url as string);
-    expect(parsed.pathname).toBe('/conversationMessageWebhookLogs');
+    expect(parsed.pathname).toBe('/conversationMessageWebhooklogs');
     expect(parsed.searchParams.get('limit')).toBe('3');
     expect(parsed.searchParams.get('reservationId')).toBe('7');
     expect(parsed.searchParams.get('listingMapId')).toBe('19');

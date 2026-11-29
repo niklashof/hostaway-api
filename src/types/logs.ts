@@ -1,4 +1,8 @@
 import type { ListParams } from './common.js';
+import type {
+  UnifiedWebhookEventKey,
+  UnifiedWebhookObjectType,
+} from './webhooks.js';
 
 export interface ReservationWebhookLogListParams
   extends Pick<ListParams, 'limit' | 'offset'> {
@@ -28,6 +32,7 @@ export interface ReservationWebhookLog {
   previousReservationStatus?: string | null;
   url?: string;
   login?: string | null;
+  /** Masked (`****`) in responses. */
   password?: string | null;
   responseStatus?: number;
   responseBody?: string | null;
@@ -42,7 +47,13 @@ export interface UnifiedWebhookLog {
   isEnabled?: number | boolean;
   url?: string;
   login?: string | null;
+  /** Masked (`****`) in responses. */
   password?: string | null;
+  /** Object type of the delivered event, e.g. `conversationMessage`. */
+  object?: UnifiedWebhookObjectType;
+  objectId?: number;
+  /** Event key of the delivery, e.g. `message.received`. */
+  event?: UnifiedWebhookEventKey;
   responseStatus?: number;
   responseBody?: string | null;
   [key: string]: unknown;
@@ -57,6 +68,7 @@ export interface ConversationMessageWebhookLog {
   conversationMessageWebhookId?: number;
   url?: string;
   login?: string | null;
+  /** Masked (`****`) in responses. */
   password?: string | null;
   responseStatus?: number;
   responseBody?: string | null;

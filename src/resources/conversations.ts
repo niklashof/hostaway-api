@@ -2,13 +2,19 @@ import type { HostawayClient } from '../client.js';
 import type { ApiResponse } from '../types/common.js';
 import type {
   Conversation,
+  ConversationGetParams,
   ConversationMessage,
+  ConversationMessagesListParams,
   ConversationsListParams,
   CreateConversationMessageRequest,
+  SendConversationMessageRequest,
 } from '../types/conversations.js';
 
 const encodePathParam = (value: number | string): string =>
   encodeURIComponent(String(value));
+
+const toFlag = (value: number | boolean | undefined): number | undefined =>
+  typeof value === 'boolean' ? (value ? 1 : 0) : value;
 
 export class ConversationsResource {
   private client: HostawayClient;
@@ -21,19 +27,41 @@ export class ConversationsResource {
     return this.client.request('GET', '/conversations', { query: params });
   }
 
-  get(conversationId: number | string): Promise<ApiResponse<Conversation>> {
+  listForReservation(
+    reservationId: number | string
+  ): Promise<ApiResponse<Conversation[]>> {
     return this.client.request(
       'GET',
-      `/conversations/${encodePathParam(conversationId)}`
+      `/reservations/${encodePathParam(reservationId)}/conversations`
     );
   }
 
-  listMessages(
-    conversationId: number | string
-  ): Promise<ApiResponse<ConversationMessage[]>> {
+  get(
+    conversationId: number | string,
+    params?: ConversationGetParams
+  ): Promise<ApiResponse<Conversation>> {
     return this.client.request(
       'GET',
-      `/conversations/${encodePathParam(conversationId)}/messages`
+      `/conversations/${encodePathParam(conversationId)}`,
+      { query: params }
+    );
+  }
+
+  /** Returns only `sent` messages unless `includeScheduledMessages` is set. */
+  listMessages(
+    conversationId: number | string,
+    params?: ConversationMessagesListParams
+  ): Promise<ApiResponse<ConversationMessage[]>> {
+    const query = params
+      ? {
+          ...params,
+          includeScheduledMessages: toFlag(params.includeScheduledMessages),
+        }
+      : undefined;
+    return this.client.request(
+      'GET',
+      `/conversations/${encodePathParam(conversationId)}/messages`,
+      { query }
     );
   }
 
@@ -49,16 +77,25 @@ export class ConversationsResource {
     );
   }
 
+  /**
+   * Sends a message. Rate limit of this endpoint: 30 requests per minute per
+   * account. A legacy `message` field is sent as `body`; the legacy
+   * `templateId` is not part of the API and is not sent.
+   */
   createMessage(
     conversationId: number | string,
-    payload: CreateConversationMessageRequest
+    payload: SendConversationMessageRequest | CreateConversationMessageRequest
   ): Promise<ApiResponse<ConversationMessage>> {
+    const { message, ...rest } = payload as CreateConversationMessageRequest;
+    delete rest.templateId;
+    const body =
+      rest.body === undefined && message !== undefined
+        ? { ...rest, body: message }
+        : rest;
     return this.client.request(
       'POST',
       `/conversations/${encodePathParam(conversationId)}/messages`,
-      {
-        body: payload,
-      }
+      { body }
     );
   }
 }
