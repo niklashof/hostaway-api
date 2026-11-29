@@ -57,6 +57,23 @@ describe('token expiry from the JWT', () => {
     expect(tokenProvider.getToken).toHaveBeenCalledTimes(1);
   });
 
+  it('does not ask the provider again for a token inside the expiry margin', async () => {
+    const tokenProvider = {
+      getToken: vi
+        .fn()
+        .mockResolvedValue(jwtExpiringAt(Math.floor(Date.now() / 1000) + 10)),
+    };
+    const auth = new HostawayAuth({
+      baseUrl: 'https://api.test',
+      fetch: vi.fn(),
+      tokenProvider,
+    });
+
+    await auth.getAccessToken();
+    await auth.getAccessToken();
+    expect(tokenProvider.getToken).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps using an expired static token when nothing can refresh it', async () => {
     const expired = jwtExpiringAt(Math.floor(Date.now() / 1000) - 60);
     const auth = new HostawayAuth({
@@ -224,6 +241,43 @@ describe('403 from an expired or revoked token', () => {
     expect(getToken).toHaveBeenCalledTimes(2);
     const headers = fetchMock.mock.calls[1][1].headers as Headers;
     expect(headers.get('Authorization')).toBe('Bearer working');
+  });
+
+  it('joins a refresh that is already running even inside the cooldown', async () => {
+    let releaseSecond: (token: string) => void = () => {};
+    const getToken = vi
+      .fn()
+      .mockResolvedValueOnce('t0')
+      .mockResolvedValueOnce('t0')
+      .mockImplementationOnce(
+        () => new Promise<string>((resolve) => { releaseSecond = resolve; })
+      );
+    const fetchMock = vi.fn((url: string, init: RequestInit) => {
+      const token = (init.headers as Headers).get('Authorization');
+      if (token === 'Bearer t1') {
+        return Promise.resolve(jsonResponse({ status: 'success', result: [] }));
+      }
+      const status = url.endsWith('/unauthorized') ? 401 : 403;
+      return Promise.resolve(jsonResponse({ status: 'fail' }, { status }));
+    });
+    const client = createClient(fetchMock as unknown as ReturnType<typeof vi.fn>, getToken);
+
+    // Starts the cooldown: the provider returns the same token, so the 403 stands.
+    await expect(client.request('GET', '/forbidden')).rejects.toMatchObject({ status: 403 });
+
+    // A 401 invalidates t0 and starts a refresh that stays pending.
+    const viaUnauthorized = client.request('GET', '/unauthorized');
+    await vi.waitFor(() => expect(getToken).toHaveBeenCalledTimes(3));
+
+    // A 403 for a request sent with t0 now waits for that refresh.
+    const forbidden = client.request('GET', '/forbidden', {
+      headers: undefined,
+    });
+    releaseSecond('t1');
+
+    await expect(viaUnauthorized).resolves.toMatchObject({ status: 'success' });
+    await expect(forbidden).resolves.toMatchObject({ status: 'success' });
+    expect(getToken).toHaveBeenCalledTimes(3);
   });
 
   it('lets every concurrent request recover from a revoked token with one refresh', async () => {

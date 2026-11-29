@@ -89,6 +89,15 @@ export class HostawayAuth {
       await this.waitUntilUsable();
       return this.accessToken;
     }
+    if (!this.forbiddenRefreshPromise && this.refreshPromise) {
+      // A refresh started for another reason is already under way; its token
+      // is the replacement, whatever the cooldown says.
+      this.forbiddenRefreshPromise = this.refreshKeepingCurrentToken().finally(
+        () => {
+          this.forbiddenRefreshPromise = undefined;
+        }
+      );
+    }
     if (!this.forbiddenRefreshPromise) {
       if (
         this.lastForbiddenRefreshAt !== undefined &&
@@ -212,8 +221,10 @@ export class HostawayAuth {
       const provided = await this.tokenProvider.getToken();
       const normalized = normalizeProviderResult(provided);
       this.accessToken = normalized.accessToken;
+      // An expiry the provider states itself is taken at its word.
       this.expiresAt =
-        normalized.expiresAt ?? readFutureJwtExpiresAt(normalized.accessToken);
+        normalized.expiresAt ??
+        usableExpiresAt(readJwtExpiresAt(normalized.accessToken));
       this.logger?.debug?.('Hostaway auth: acquired access token via provider.');
       return normalized.accessToken;
     }
@@ -315,12 +326,14 @@ function readJwtExpiresAt(token: string): number | undefined {
 }
 
 /**
- * A provider that hands out an already expired token would otherwise be asked
- * again on every request; such a token is used as is and left to the API.
+ * A provider that hands out a JWT already inside the expiry margin would
+ * otherwise be asked again on every request; such a token is used as is and
+ * left to the API.
  */
-function readFutureJwtExpiresAt(token: string): number | undefined {
-  const expiresAt = readJwtExpiresAt(token);
-  return expiresAt !== undefined && expiresAt > Date.now() ? expiresAt : undefined;
+function usableExpiresAt(expiresAt: number | undefined): number | undefined {
+  return expiresAt !== undefined && expiresAt - EXPIRY_SKEW_MS > Date.now()
+    ? expiresAt
+    : undefined;
 }
 
 function resolveExpiresAt(body: Record<string, unknown>): number | undefined {

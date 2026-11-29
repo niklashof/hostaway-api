@@ -67,6 +67,18 @@ async function readmeExamples(): Promise<void> {
     format: 'csv',
   });
   void report;
-}
 
+  await client.conversations.listForReservation(12345);
+  await client.conversations.listMessages(12345, {
+    limit: 50,
+    offset: 0,
+    includeScheduledMessages: true,
+  });
+  await client.conversations.createMessage(12345, {
+    body: 'Welcome to your stay!',
+    communicationType: 'channel',
+  });
+  await client.messageTemplates.list({ listingMapId: 40160 });
+  await client.messageTemplates.listForReservation(12345);
+}
 void readmeExamples;
