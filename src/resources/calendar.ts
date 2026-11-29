@@ -1,4 +1,4 @@
-import type { HostawayClient } from '../client.js';
+import type { HostawayClient, RequestOptions } from '../client.js';
 import type { ApiResponse } from '../types/common.js';
 import type {
   CalendarDay,
@@ -21,13 +21,15 @@ export class CalendarResource {
 
   get(
     listingId: number | string,
-    params?: CalendarListParams
+    params?: CalendarListParams,
+    options?: Pick<RequestOptions, 'signal' | 'deadlineAtMs' | 'maxRateLimitRetries'>
   ): Promise<ApiResponse<CalendarDay[]>> {
     return this.client.request(
       'GET',
       `/listings/${encodePathParam(listingId)}/calendar`,
       {
         query: params,
+        ...options,
       }
     );
   }

@@ -158,7 +158,7 @@ describe('HostawayClient', () => {
 
     const requestPromise = client.request('GET', '/sample');
 
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1300);
 
     const result = await requestPromise;
 

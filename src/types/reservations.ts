@@ -2,6 +2,8 @@ import type { ISODateString, ISODateTimeString, ListParams } from './common.js';
 
 export interface ReservationsListParams
   extends Pick<ListParams, 'limit' | 'offset' | 'sortOrder'> {
+  /** Cursor returned by the final reservation in the preceding page. */
+  afterId?: number | string;
   channelId?: number | string;
   listingId?: number | string;
   arrivalStartDate?: ISODateString;
@@ -76,4 +78,5 @@ export interface ReservationCreateOptions {
 
 export interface ReservationUpdateOptions {
   forceOverbooking?: boolean;
+  signal?: AbortSignal;
 }

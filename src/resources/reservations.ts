@@ -74,6 +74,7 @@ export class ReservationsResource {
       {
         query,
         body: payload,
+        signal: options?.signal,
       }
     );
   }
