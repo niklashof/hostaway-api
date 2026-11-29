@@ -34,7 +34,8 @@ export interface ReservationWebhookLog {
   login?: string | null;
   /** Masked (`****`) in responses. */
   password?: string | null;
-  responseStatus?: number;
+  /** The live API sends the HTTP status as a string (`"200"`). */
+  responseStatus?: number | string;
   responseBody?: string | null;
   [key: string]: unknown;
 }
@@ -43,6 +44,12 @@ export interface UnifiedWebhookLog {
   id?: number;
   accountId?: number;
   listingMapId?: number;
+  /**
+   * Webhook the delivery belongs to. This is the key the live API sends
+   * (checked 2026-11-29).
+   */
+  unifiedWebhookId?: number;
+  /** Key named by the reference; not present in live responses. */
   webhookNotificationSettingId?: number;
   isEnabled?: number | boolean;
   url?: string;
@@ -54,7 +61,11 @@ export interface UnifiedWebhookLog {
   objectId?: number;
   /** Event key of the delivery, e.g. `message.received`. */
   event?: UnifiedWebhookEventKey;
-  responseStatus?: number;
+  /** Time of the delivery, `YYYY-MM-DD HH:mm:ss`. The list is newest first. */
+  insertedOn?: string;
+  updatedOn?: string;
+  /** The live API sends the HTTP status as a string (`"200"`). */
+  responseStatus?: number | string;
   responseBody?: string | null;
   [key: string]: unknown;
 }
@@ -70,7 +81,8 @@ export interface ConversationMessageWebhookLog {
   login?: string | null;
   /** Masked (`****`) in responses. */
   password?: string | null;
-  responseStatus?: number;
+  /** The live API sends the HTTP status as a string (`"200"`). */
+  responseStatus?: number | string;
   responseBody?: string | null;
   [key: string]: unknown;
 }

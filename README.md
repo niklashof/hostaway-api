@@ -514,15 +514,23 @@ reference alone and have not been confirmed against the live API:
   `includeResources`; for parameters it types as `bool` (`hasHostReply`, `preview`,
   `isStarred`, `isArchived`, `isPinned`, `hasUnreadConversationMessages`,
   `isBookingEngineActive`) the wire format is not stated.
-- Webhook log paths follow the reference's casing: `/reservationWebhooklogs` and
-  `/conversationMessageWebhooklogs`, but `/unifiedWebhookLogs`.
 - Finance reports are sent as form data with `key[]` arrays, as the parameter tables say;
   the reference's own examples are not consistent about it.
-- `customFields.list` uses `/customFields`; the reference's method line names another path.
 - `users.get` is typed as returning one user; the reference's example shows an array.
 - `listings.updateFeeSetting` uses `/listingFeeSettings/{listingId}/{feeSettingId}` and
   `listings.deleteAgreement` uses `/listingAgreement/{listingId}`, as the examples show;
   the reference's method lines for both differ.
+
+Confirmed with read-only calls against the live API on 2026-11-29:
+
+- Webhook log paths are `/reservationWebhooklogs`, `/conversationMessageWebhooklogs` and
+  `/unifiedWebhookLogs`; the other casings answer 404. Unified log rows carry
+  `unifiedWebhookId` and a string `responseStatus`, newest first.
+- `customFields.list` on `/customFields` works with `limit`, `offset` and `objectType`.
+- `reservations.listLogs`: newest first, `limit` capped at 500, `count` and `offset` in the
+  envelope. Every entry had the source `reservation`, price fields included. An unknown
+  reservation id is answered with 403, not 404.
+- Access tokens are issued with `expires_in` of 24 months.
 
 ## Error Handling
 
