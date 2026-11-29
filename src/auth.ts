@@ -51,6 +51,7 @@ export class HostawayAuth {
   private tokenActivationDelayMs: number;
   private usableAt = 0;
   private lastForbiddenRefreshAt?: number;
+  private forbiddenRefreshPromise?: Promise<string | undefined>;
 
   constructor(options: AuthOptions) {
     this.baseUrl = options.baseUrl;
@@ -71,20 +72,70 @@ export class HostawayAuth {
     return Boolean(this.tokenProvider || (this.clientId && this.clientSecret));
   }
 
-  /** Whether a 403 may be answered with a token refresh right now. */
-  canRefreshAfterForbidden(): boolean {
+  /**
+   * Answers a 403 that was received with `usedToken`. Returns the token to
+   * repeat the request with, or `undefined` when the 403 should be reported.
+   *
+   * The current token is kept until a replacement is in hand: most 403s are
+   * ordinary rejections, and a failed token request must not cost a token
+   * that still works.
+   */
+  async refreshAfterForbidden(usedToken: string): Promise<string | undefined> {
     if (!this.canRefresh()) {
-      return false;
+      return undefined;
     }
-    return (
-      this.lastForbiddenRefreshAt === undefined ||
-      Date.now() - this.lastForbiddenRefreshAt >= FORBIDDEN_REFRESH_COOLDOWN_MS
-    );
+    if (this.accessToken && this.accessToken !== usedToken) {
+      // Another request already replaced the token this one was sent with.
+      await this.waitUntilUsable();
+      return this.accessToken;
+    }
+    if (!this.forbiddenRefreshPromise) {
+      if (
+        this.lastForbiddenRefreshAt !== undefined &&
+        Date.now() - this.lastForbiddenRefreshAt < FORBIDDEN_REFRESH_COOLDOWN_MS
+      ) {
+        return undefined;
+      }
+      this.lastForbiddenRefreshAt = Date.now();
+      this.forbiddenRefreshPromise = this.refreshKeepingCurrentToken().finally(
+        () => {
+          this.forbiddenRefreshPromise = undefined;
+        }
+      );
+    }
+    const refreshed = await this.forbiddenRefreshPromise;
+    if (!refreshed || refreshed === usedToken) {
+      return undefined;
+    }
+    await this.waitUntilUsable();
+    return refreshed;
   }
 
-  invalidateToken(reason?: 'forbidden'): void {
-    if (reason === 'forbidden') {
-      this.lastForbiddenRefreshAt = Date.now();
+  private async refreshKeepingCurrentToken(): Promise<string | undefined> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.resolveAccessToken().finally(() => {
+        this.refreshPromise = undefined;
+      });
+    }
+    try {
+      return await this.refreshPromise;
+    } catch (error) {
+      this.logger?.warn?.(
+        'Hostaway auth: token refresh after a 403 failed; keeping the current token.',
+        error
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Drops the cached token. With `usedToken`, only when that token is still
+   * the current one, so a request that failed with an already replaced token
+   * does not discard its replacement.
+   */
+  invalidateToken(usedToken?: string): void {
+    if (usedToken !== undefined && this.accessToken !== usedToken) {
+      return;
     }
     this.accessToken = undefined;
     this.expiresAt = undefined;
@@ -162,7 +213,7 @@ export class HostawayAuth {
       const normalized = normalizeProviderResult(provided);
       this.accessToken = normalized.accessToken;
       this.expiresAt =
-        normalized.expiresAt ?? readJwtExpiresAt(normalized.accessToken);
+        normalized.expiresAt ?? readFutureJwtExpiresAt(normalized.accessToken);
       this.logger?.debug?.('Hostaway auth: acquired access token via provider.');
       return normalized.accessToken;
     }
@@ -261,6 +312,15 @@ function readJwtExpiresAt(token: string): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A provider that hands out an already expired token would otherwise be asked
+ * again on every request; such a token is used as is and left to the API.
+ */
+function readFutureJwtExpiresAt(token: string): number | undefined {
+  const expiresAt = readJwtExpiresAt(token);
+  return expiresAt !== undefined && expiresAt > Date.now() ? expiresAt : undefined;
 }
 
 function resolveExpiresAt(body: Record<string, unknown>): number | undefined {

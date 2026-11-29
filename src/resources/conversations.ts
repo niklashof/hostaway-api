@@ -79,13 +79,15 @@ export class ConversationsResource {
 
   /**
    * Sends a message. Rate limit of this endpoint: 30 requests per minute per
-   * account. A legacy `message` field is sent as `body`.
+   * account. A legacy `message` field is sent as `body`; the legacy
+   * `templateId` is not part of the API and is not sent.
    */
   createMessage(
     conversationId: number | string,
     payload: SendConversationMessageRequest | CreateConversationMessageRequest
   ): Promise<ApiResponse<ConversationMessage>> {
     const { message, ...rest } = payload as CreateConversationMessageRequest;
+    delete rest.templateId;
     const body =
       rest.body === undefined && message !== undefined
         ? { ...rest, body: message }

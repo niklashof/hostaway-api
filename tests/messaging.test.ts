@@ -76,7 +76,7 @@ describe('ConversationsResource', () => {
 
     await conversations.get(1406, { includeResources: true });
     call = lastCall();
-    expect(call.query.has('includeResources')).toBe(true);
+    expect(call.query.get('includeResources')).toBe('1');
   });
 
   it('lists messages with paging and includeScheduledMessages as 1/0', async () => {
@@ -145,6 +145,9 @@ describe('ConversationsResource', () => {
 
     await conversations.createMessage(55, { message: 'old', body: 'new' });
     expect(lastCall().body).toEqual({ body: 'new' });
+
+    await conversations.createMessage(55, { message: 'Hi', templateId: 9 });
+    expect(lastCall().body).toEqual({ body: 'Hi' });
   });
 });
 
@@ -194,6 +197,18 @@ describe('MessageTemplatesResource', () => {
 });
 
 describe('CalendarResource', () => {
+  it('sends a plain calendar read with the date range only', async () => {
+    const { client, lastCall } = setup();
+    const calendar = new CalendarResource(client);
+
+    await calendar.get(7, {
+      startDate: '2024-01-01' as ISODateString,
+      endDate: '2024-01-10' as ISODateString,
+    });
+
+    expect([...lastCall().query.keys()]).toEqual(['startDate', 'endDate']);
+  });
+
   it('reads and updates the calendar', async () => {
     const { client, lastCall } = setup();
     const calendar = new CalendarResource(client);
@@ -208,7 +223,7 @@ describe('CalendarResource', () => {
     expect(call.pathname).toBe('/listings/7/calendar');
     expect(call.query.get('startDate')).toBe('2024-01-01');
     expect(call.query.get('endDate')).toBe('2024-01-10');
-    expect(call.query.has('includeResources')).toBe(true);
+    expect(call.query.get('includeResources')).toBe('1');
 
     await calendar.update(7, {
       startDate: '2024-01-05' as ISODateString,
@@ -279,6 +294,7 @@ describe('CalendarResource', () => {
     expect(call.body).toEqual({
       startingDate: '2024-02-01',
       endingDate: '2024-02-05',
+      version: 2,
     });
   });
 });

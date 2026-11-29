@@ -23,11 +23,12 @@ afterEach(() => {
 });
 
 describe('token expiry from the JWT', () => {
-  it('replaces a provider token whose exp claim has passed', async () => {
-    const expired = jwtExpiringAt(Math.floor(Date.now() / 1000) - 60);
-    const fresh = jwtExpiringAt(Math.floor(Date.now() / 1000) + 3600);
+  it('replaces a provider token once its exp claim has passed', async () => {
+    vi.useFakeTimers();
+    const first = jwtExpiringAt(Math.floor(Date.now() / 1000) + 120);
+    const second = jwtExpiringAt(Math.floor(Date.now() / 1000) + 7200);
     const tokenProvider = {
-      getToken: vi.fn().mockResolvedValueOnce(expired).mockResolvedValueOnce(fresh),
+      getToken: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second),
     };
     const auth = new HostawayAuth({
       baseUrl: 'https://api.test',
@@ -35,10 +36,25 @@ describe('token expiry from the JWT', () => {
       tokenProvider,
     });
 
-    expect(await auth.getAccessToken()).toBe(expired);
-    expect(await auth.getAccessToken()).toBe(fresh);
-    expect(await auth.getAccessToken()).toBe(fresh);
+    expect(await auth.getAccessToken()).toBe(first);
+    expect(await auth.getAccessToken()).toBe(first);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await auth.getAccessToken()).toBe(second);
     expect(tokenProvider.getToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask the provider again for a token that arrives expired', async () => {
+    const expired = jwtExpiringAt(Math.floor(Date.now() / 1000) - 60);
+    const tokenProvider = { getToken: vi.fn().mockResolvedValue(expired) };
+    const auth = new HostawayAuth({
+      baseUrl: 'https://api.test',
+      fetch: vi.fn(),
+      tokenProvider,
+    });
+
+    expect(await auth.getAccessToken()).toBe(expired);
+    expect(await auth.getAccessToken()).toBe(expired);
+    expect(tokenProvider.getToken).toHaveBeenCalledTimes(1);
   });
 
   it('keeps using an expired static token when nothing can refresh it', async () => {
@@ -135,7 +151,7 @@ describe('403 from an expired or revoked token', () => {
   });
 
   it('does not request another token for further 403s within the cooldown', async () => {
-    const getToken = vi.fn().mockResolvedValue('token');
+    const getToken = vi.fn().mockResolvedValueOnce('old').mockResolvedValue('new');
     const fetchMock = vi
       .fn()
       .mockImplementation(() =>
@@ -156,7 +172,11 @@ describe('403 from an expired or revoked token', () => {
 
   it('allows a new 403 refresh after the cooldown', async () => {
     vi.useFakeTimers();
-    const getToken = vi.fn().mockResolvedValue('token');
+    const getToken = vi
+      .fn()
+      .mockResolvedValueOnce('a')
+      .mockResolvedValueOnce('b')
+      .mockResolvedValueOnce('c');
     const fetchMock = vi
       .fn()
       .mockImplementation(() => jsonResponse({ status: 'fail' }, { status: 403 }));
@@ -167,6 +187,66 @@ describe('403 from an expired or revoked token', () => {
     await expect(client.request('GET', '/a')).rejects.toBeInstanceOf(HostawayError);
 
     expect(getToken).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports the 403 without a repeat when the provider returns the same token', async () => {
+    const getToken = vi.fn().mockResolvedValue('same');
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() => jsonResponse({ status: 'fail' }, { status: 403 }));
+    const client = createClient(fetchMock, getToken);
+
+    await expect(client.request('PUT', '/reservations/1', { body: {} })).rejects.toMatchObject({
+      status: 403,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the working token when the refresh after a 403 fails', async () => {
+    const getToken = vi
+      .fn()
+      .mockResolvedValueOnce('working')
+      .mockRejectedValueOnce(new Error('token endpoint down'));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ status: 'fail' }, { status: 403 }))
+      .mockResolvedValueOnce(jsonResponse({ status: 'success', result: [] }));
+    const client = createClient(fetchMock, getToken);
+
+    await expect(client.request('PUT', '/reservations/1', { body: {} })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(client.request('GET', '/listings')).resolves.toMatchObject({
+      status: 'success',
+    });
+
+    expect(getToken).toHaveBeenCalledTimes(2);
+    const headers = fetchMock.mock.calls[1][1].headers as Headers;
+    expect(headers.get('Authorization')).toBe('Bearer working');
+  });
+
+  it('lets every concurrent request recover from a revoked token with one refresh', async () => {
+    const getToken = vi.fn().mockResolvedValueOnce('revoked').mockResolvedValue('fresh');
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => {
+      const token = (init.headers as Headers).get('Authorization');
+      return Promise.resolve(
+        token === 'Bearer fresh'
+          ? jsonResponse({ status: 'success', result: [] })
+          : jsonResponse({ status: 'fail' }, { status: 403 })
+      );
+    });
+    const client = createClient(fetchMock as unknown as ReturnType<typeof vi.fn>, getToken);
+
+    const results = await Promise.all([
+      client.request('GET', '/a'),
+      client.request('GET', '/b'),
+      client.request('GET', '/c'),
+    ]);
+
+    expect(results).toHaveLength(3);
+    expect(getToken).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it('leaves a 403 alone when the caller supplied the Authorization header', async () => {

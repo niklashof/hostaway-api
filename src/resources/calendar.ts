@@ -73,7 +73,8 @@ export class CalendarResource {
   /**
    * Calculates a reservation price. Rate limit of this endpoint: 400 requests
    * per 10 seconds per account. Legacy `startDate`/`endDate` are sent as
-   * `startingDate`/`endingDate`.
+   * `startingDate`/`endingDate`, and `version` defaults to 2 (required by the
+   * API; version 1 is deprecated).
    */
   priceDetails(
     listingId: number | string,
@@ -84,6 +85,7 @@ export class CalendarResource {
       ...rest,
       startingDate: rest.startingDate ?? startDate,
       endingDate: rest.endingDate ?? endDate,
+      version: rest.version ?? 2,
     };
     return this.client.request(
       'POST',

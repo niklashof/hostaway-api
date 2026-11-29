@@ -191,6 +191,7 @@ export class HostawayClient {
       let hadAuthHeader = false;
       let wasCallerAborted = false;
       let willRetryAuthentication = false;
+      let usedToken: string | undefined;
 
       try {
         const { signal, cleanup, markTimedOut, wasCallerAborted: readCallerAbort } =
@@ -201,8 +202,8 @@ export class HostawayClient {
           hadAuthHeader = headers.has('Authorization');
           const body = prepareBody(options.body, headers);
           if (!hadAuthHeader) {
-            const token = await waitForSignal(this.auth.getAccessToken(), signal);
-            headers.set('Authorization', `Bearer ${token}`);
+            usedToken = await waitForSignal(this.auth.getAccessToken(), signal);
+            headers.set('Authorization', `Bearer ${usedToken}`);
           }
 
           response = await this.fetchFn(url, {
@@ -213,13 +214,19 @@ export class HostawayClient {
           });
 
           // Hostaway reports an expired or revoked token as 403; 401 is kept
-          // for gateways in front of it.
-          willRetryAuthentication = !authRetried
-            && !hadAuthHeader
-            && (
-              (response.status === 401 && this.auth.canRefresh())
-              || (response.status === 403 && this.auth.canRefreshAfterForbidden())
-            );
+          // for gateways in front of it. A 403 means nothing was applied, so
+          // the request is repeated once with a new token whatever its method.
+          if (!authRetried && usedToken !== undefined) {
+            if (response.status === 401) {
+              willRetryAuthentication = this.auth.canRefresh();
+            } else if (response.status === 403) {
+              const replacement = await waitForSignal(
+                this.auth.refreshAfterForbidden(usedToken),
+                signal
+              );
+              willRetryAuthentication = replacement !== undefined;
+            }
+          }
           const willRetryResponse = this.shouldRetryResponse(
             response.status,
             normalizedMethod,
@@ -261,9 +268,10 @@ export class HostawayClient {
       }
 
       if (willRetryAuthentication) {
-        this.auth.invalidateToken(
-          response.status === 403 ? 'forbidden' : undefined
-        );
+        if (response.status === 401) {
+          this.auth.invalidateToken(usedToken);
+        }
+        void response.body?.cancel().catch(() => {});
         authRetried = true;
         continue;
       }

@@ -155,15 +155,23 @@ export interface SendConversationMessageRequest {
  * @deprecated Use {@link SendConversationMessageRequest}. Kept so existing
  * callers compile; `message` is sent to the API as `body`.
  */
-export interface CreateConversationMessageRequest {
-  body?: string;
-  /** @deprecated The API field is `body`. */
-  message?: string;
+export type CreateConversationMessageRequest = (
+  | {
+      body: string;
+      /** @deprecated The API field is `body`. */
+      message?: string;
+    }
+  | {
+      body?: string;
+      /** @deprecated The API field is `body`. */
+      message: string;
+    }
+) & {
   communicationType?: ConversationCommunicationType;
-  /** @deprecated Not documented by the API. */
+  /** @deprecated Not documented by the API; not sent. */
   templateId?: number;
   [key: string]: unknown;
-}
+};
 
 export interface MessageTemplate {
   id?: number;
