@@ -19,15 +19,19 @@ export interface IncludeResourcesParams {
 }
 
 export interface ApiResponse<T> {
-  status?: string;
+  /** `success`, or `fail` with the error text in `result` / `message`. */
+  status?: 'success' | 'fail' | string;
   result?: T;
   data?: T;
+  message?: string;
   // Hostaway list endpoints return the total record count as a top-level
   // `count` field (alongside `limit`/`offset`), not inside a `pagination`
   // object. Keep these here so callers can read the real total.
   count?: number;
-  limit?: number;
-  offset?: number;
+  limit?: number | null;
+  offset?: number | null;
+  page?: number;
+  totalPages?: number;
   pagination?: Pagination;
 }
 

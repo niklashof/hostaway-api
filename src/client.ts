@@ -10,6 +10,17 @@ import { LogsResource } from './resources/logs.js';
 import { ReservationsResource } from './resources/reservations.js';
 import { TasksResource } from './resources/tasks.js';
 import { WebhooksResource } from './resources/webhooks.js';
+import { SeasonalRulesResource } from './resources/seasonal-rules.js';
+import { CustomFieldsResource } from './resources/custom-fields.js';
+import { StripeResource } from './resources/stripe.js';
+import { TaxSettingsResource } from './resources/tax-settings.js';
+import { ReservationPaymentCardsResource } from './resources/payment-cards.js';
+import { OwnerStatementsResource } from './resources/owner-statements.js';
+import { ExpensesResource } from './resources/expenses.js';
+import { ReviewsResource } from './resources/reviews.js';
+import { UserGroupsResource, UsersResource } from './resources/users.js';
+import { GuestPaymentsResource } from './resources/guest-payments.js';
+import { MessageTemplatesResource } from './resources/message-templates.js';
 import type { FetchLike, Logger } from './types/common.js';
 
 export interface HostawayClientOptions {
@@ -25,6 +36,12 @@ export interface HostawayClientOptions {
   logger?: Logger;
   tokenProvider?: TokenProvider;
   maxRetries?: number;
+  /**
+   * Wait after a token was issued via client credentials before it is used
+   * (Hostaway makes a new token valid one second after returning it).
+   * Defaults to 1000 ms.
+   */
+  tokenActivationDelayMs?: number;
 }
 
 export interface RequestOptions {
@@ -66,12 +83,24 @@ export class HostawayClient {
   readonly reservations: ReservationsResource;
   readonly calendar: CalendarResource;
   readonly conversations: ConversationsResource;
+  readonly messageTemplates: MessageTemplatesResource;
   readonly common: CommonResource;
   readonly webhooks: WebhooksResource;
   readonly logs: LogsResource;
   readonly tasks: TasksResource;
   readonly coupons: CouponsResource;
   readonly financial: FinancialResource;
+  readonly seasonalRules: SeasonalRulesResource;
+  readonly customFields: CustomFieldsResource;
+  readonly stripe: StripeResource;
+  readonly taxSettings: TaxSettingsResource;
+  readonly paymentCards: ReservationPaymentCardsResource;
+  readonly ownerStatements: OwnerStatementsResource;
+  readonly expenses: ExpensesResource;
+  readonly reviews: ReviewsResource;
+  readonly users: UsersResource;
+  readonly userGroups: UserGroupsResource;
+  readonly guestPayments: GuestPaymentsResource;
 
   constructor(options: HostawayClientOptions) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -91,18 +120,31 @@ export class HostawayClient {
       fetch: this.fetchFn,
       logger: this.logger,
       tokenProvider: options.tokenProvider,
+      tokenActivationDelayMs: options.tokenActivationDelayMs,
     });
 
     this.listings = new ListingsResource(this);
     this.reservations = new ReservationsResource(this);
     this.calendar = new CalendarResource(this);
     this.conversations = new ConversationsResource(this);
+    this.messageTemplates = new MessageTemplatesResource(this);
     this.common = new CommonResource(this);
     this.webhooks = new WebhooksResource(this);
     this.logs = new LogsResource(this);
     this.tasks = new TasksResource(this);
     this.coupons = new CouponsResource(this);
     this.financial = new FinancialResource(this);
+    this.seasonalRules = new SeasonalRulesResource(this);
+    this.customFields = new CustomFieldsResource(this);
+    this.stripe = new StripeResource(this);
+    this.taxSettings = new TaxSettingsResource(this);
+    this.paymentCards = new ReservationPaymentCardsResource(this);
+    this.ownerStatements = new OwnerStatementsResource(this);
+    this.expenses = new ExpensesResource(this);
+    this.reviews = new ReviewsResource(this);
+    this.users = new UsersResource(this);
+    this.userGroups = new UserGroupsResource(this);
+    this.guestPayments = new GuestPaymentsResource(this);
   }
 
   async request<T>(
@@ -148,6 +190,7 @@ export class HostawayClient {
       let didTimeout = false;
       let hadAuthHeader = false;
       let wasCallerAborted = false;
+      let willRetryAuthentication = false;
 
       try {
         const { signal, cleanup, markTimedOut, wasCallerAborted: readCallerAbort } =
@@ -169,10 +212,14 @@ export class HostawayClient {
             signal,
           });
 
-          const willRetryAuthentication = response.status === 401
-            && !authRetried
+          // Hostaway reports an expired or revoked token as 403; 401 is kept
+          // for gateways in front of it.
+          willRetryAuthentication = !authRetried
             && !hadAuthHeader
-            && this.auth.canRefresh();
+            && (
+              (response.status === 401 && this.auth.canRefresh())
+              || (response.status === 403 && this.auth.canRefreshAfterForbidden())
+            );
           const willRetryResponse = this.shouldRetryResponse(
             response.status,
             normalizedMethod,
@@ -213,13 +260,10 @@ export class HostawayClient {
         });
       }
 
-      if (
-        response.status === 401 &&
-        !authRetried &&
-        !hadAuthHeader &&
-        this.auth.canRefresh()
-      ) {
-        this.auth.invalidateToken();
+      if (willRetryAuthentication) {
+        this.auth.invalidateToken(
+          response.status === 403 ? 'forbidden' : undefined
+        );
         authRetried = true;
         continue;
       }
@@ -392,7 +436,7 @@ function buildQueryString(params?: Record<string, unknown> | object): string {
         if (item === undefined) {
           continue;
         }
-        search.append(key, String(item));
+        search.append(key, serializeQueryValue(item));
       }
       continue;
     }
@@ -402,9 +446,17 @@ function buildQueryString(params?: Record<string, unknown> | object): string {
       continue;
     }
 
-    search.set(key, String(value));
+    search.set(key, serializeQueryValue(value));
   }
   return search.toString();
+}
+
+/** Hostaway flags are integers: `includeResources=1`, never `true`. */
+function serializeQueryValue(value: unknown): string {
+  if (typeof value === 'boolean') {
+    return value ? '1' : '0';
+  }
+  return String(value);
 }
 
 function shouldRetry(

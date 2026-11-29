@@ -20,9 +20,23 @@ export interface AuthOptions {
   fetch: FetchLike;
   logger?: Logger;
   tokenProvider?: TokenProvider;
+  /**
+   * Wait after a token was issued via client credentials before it is used.
+   * Hostaway: "The token will be valid 1 second after being returned from the
+   * API." Defaults to 1000 ms.
+   */
+  tokenActivationDelayMs?: number;
 }
 
 const EXPIRY_SKEW_MS = 30_000;
+const DEFAULT_TOKEN_ACTIVATION_DELAY_MS = 1_000;
+/**
+ * Hostaway answers an expired or revoked token with 403, the same status it
+ * uses for ordinary rejections (for example a read-only field with an
+ * unconvertible value). A 403 therefore triggers at most one token refresh per
+ * cooldown, so genuine 403s cannot turn into a token request each.
+ */
+const FORBIDDEN_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 export class HostawayAuth {
   private baseUrl: string;
@@ -34,6 +48,9 @@ export class HostawayAuth {
   private logger?: Logger;
   private tokenProvider?: TokenProvider;
   private refreshPromise?: Promise<string>;
+  private tokenActivationDelayMs: number;
+  private usableAt = 0;
+  private lastForbiddenRefreshAt?: number;
 
   constructor(options: AuthOptions) {
     this.baseUrl = options.baseUrl;
@@ -43,31 +60,62 @@ export class HostawayAuth {
     this.fetchFn = options.fetch;
     this.logger = options.logger;
     this.tokenProvider = options.tokenProvider;
+    this.tokenActivationDelayMs =
+      options.tokenActivationDelayMs ?? DEFAULT_TOKEN_ACTIVATION_DELAY_MS;
+    if (this.accessToken) {
+      this.expiresAt = readJwtExpiresAt(this.accessToken);
+    }
   }
 
   canRefresh(): boolean {
     return Boolean(this.tokenProvider || (this.clientId && this.clientSecret));
   }
 
-  invalidateToken(): void {
+  /** Whether a 403 may be answered with a token refresh right now. */
+  canRefreshAfterForbidden(): boolean {
+    if (!this.canRefresh()) {
+      return false;
+    }
+    return (
+      this.lastForbiddenRefreshAt === undefined ||
+      Date.now() - this.lastForbiddenRefreshAt >= FORBIDDEN_REFRESH_COOLDOWN_MS
+    );
+  }
+
+  invalidateToken(reason?: 'forbidden'): void {
+    if (reason === 'forbidden') {
+      this.lastForbiddenRefreshAt = Date.now();
+    }
     this.accessToken = undefined;
     this.expiresAt = undefined;
   }
 
   async getAccessToken(forceRefresh = false): Promise<string> {
-    if (!forceRefresh && this.accessToken && !this.isExpired()) {
+    if (
+      !forceRefresh &&
+      this.accessToken &&
+      (!this.isExpired() || !this.canRefresh())
+    ) {
+      await this.waitUntilUsable();
       return this.accessToken;
     }
 
-    if (this.refreshPromise) {
-      return this.refreshPromise;
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.resolveAccessToken().finally(() => {
+        this.refreshPromise = undefined;
+      });
     }
 
-    this.refreshPromise = this.resolveAccessToken().finally(() => {
-      this.refreshPromise = undefined;
-    });
+    const token = await this.refreshPromise;
+    await this.waitUntilUsable();
+    return token;
+  }
 
-    return this.refreshPromise;
+  private async waitUntilUsable(): Promise<void> {
+    const remainingMs = this.usableAt - Date.now();
+    if (remainingMs > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
+    }
   }
 
   async revokeToken(token?: string): Promise<void> {
@@ -113,7 +161,8 @@ export class HostawayAuth {
       const provided = await this.tokenProvider.getToken();
       const normalized = normalizeProviderResult(provided);
       this.accessToken = normalized.accessToken;
-      this.expiresAt = normalized.expiresAt;
+      this.expiresAt =
+        normalized.expiresAt ?? readJwtExpiresAt(normalized.accessToken);
       this.logger?.debug?.('Hostaway auth: acquired access token via provider.');
       return normalized.accessToken;
     }
@@ -159,7 +208,10 @@ export class HostawayAuth {
     }
 
     this.accessToken = token;
-    this.expiresAt = resolveExpiresAt(responseBody as Record<string, unknown>);
+    this.expiresAt =
+      resolveExpiresAt(responseBody as Record<string, unknown>) ??
+      readJwtExpiresAt(token);
+    this.usableAt = Date.now() + this.tokenActivationDelayMs;
     this.logger?.debug?.(
       'Hostaway auth: acquired access token via client credentials.'
     );
@@ -190,6 +242,25 @@ function readTokenFromBody(body: Record<string, unknown>): string | undefined {
     return token;
   }
   return undefined;
+}
+
+/**
+ * Hostaway access tokens are JWTs valid for 24 months. Reading `exp` lets a
+ * stored token be replaced before the API starts rejecting it.
+ */
+function readJwtExpiresAt(token: string): number | undefined {
+  const payload = token.split('.')[1];
+  if (!payload) {
+    return undefined;
+  }
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof claims.exp === 'number' ? claims.exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveExpiresAt(body: Record<string, unknown>): number | undefined {

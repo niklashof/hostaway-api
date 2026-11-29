@@ -18,6 +18,11 @@ export class CouponsResource {
     return this.client.request('GET', '/coupons');
   }
 
+  /**
+   * Creates the reservation coupon whose `reservationCouponId` is then passed
+   * to the price calculation. Passing `couponName` on reservation creation
+   * only decrements the coupon uses; it does not change the price sent.
+   */
   createReservationCoupon(
     payload: CreateReservationCouponRequest
   ): Promise<ApiResponse<ReservationCouponIdResult[]>> {

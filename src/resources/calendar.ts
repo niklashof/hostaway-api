@@ -19,6 +19,7 @@ export class CalendarResource {
     this.client = client;
   }
 
+  /** `reservations` of each day stay empty unless `includeResources` is set. */
   get(
     listingId: number | string,
     params?: CalendarListParams,
@@ -34,6 +35,11 @@ export class CalendarResource {
     );
   }
 
+  /**
+   * Updates the days of one interval and returns the affected days. To block,
+   * single unit listings set `isAvailable` to 0 and multi-unit listings set
+   * `desiredUnitsToSell` to 0.
+   */
   update(
     listingId: number | string,
     payload: CalendarUpdateRequest
@@ -47,6 +53,10 @@ export class CalendarResource {
     );
   }
 
+  /**
+   * Batch update, at most 200 intervals per request. The reference documents
+   * an empty success response, so `result` may be missing.
+   */
   updateIntervals(
     listingId: number | string,
     payload: CalendarIntervalUpdateRequest
@@ -55,20 +65,31 @@ export class CalendarResource {
       'PUT',
       `/listings/${encodePathParam(listingId)}/calendarIntervals`,
       {
-        body: payload,
+        body: Array.isArray(payload) ? payload : [payload],
       }
     );
   }
 
+  /**
+   * Calculates a reservation price. Rate limit of this endpoint: 400 requests
+   * per 10 seconds per account. Legacy `startDate`/`endDate` are sent as
+   * `startingDate`/`endingDate`.
+   */
   priceDetails(
     listingId: number | string,
     payload: CalendarPriceDetailsRequest
   ): Promise<ApiResponse<CalendarPriceDetailsResponse>> {
+    const { startDate, endDate, ...rest } = payload;
+    const body = {
+      ...rest,
+      startingDate: rest.startingDate ?? startDate,
+      endingDate: rest.endingDate ?? endDate,
+    };
     return this.client.request(
       'POST',
       `/listings/${encodePathParam(listingId)}/calendar/priceDetails`,
       {
-        body: payload,
+        body,
       }
     );
   }

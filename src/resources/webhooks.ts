@@ -11,6 +11,7 @@ import type {
   UpdateReservationWebhookRequest,
   UpdateUnifiedWebhookRequest,
   WebhookEventType,
+  WebhooksListParams,
 } from '../types/webhooks.js';
 import { WEBHOOK_EVENT_TYPES } from '../types/webhooks.js';
 
@@ -28,10 +29,16 @@ export class WebhooksResource {
     return [...WEBHOOK_EVENT_TYPES];
   }
 
-  listReservationWebhooks(): Promise<ApiResponse<ReservationWebhook[]>> {
-    return this.client.request('GET', '/webhooks/reservations');
+  /** @deprecated Reservation webhooks will be deprecated; use unified webhooks. */
+  listReservationWebhooks(
+    params?: WebhooksListParams
+  ): Promise<ApiResponse<ReservationWebhook[]>> {
+    return this.client.request('GET', '/webhooks/reservations', {
+      query: params,
+    });
   }
 
+  /** @deprecated Reservation webhooks will be deprecated; use unified webhooks. */
   getReservationWebhook(
     webhookId: number | string
   ): Promise<ApiResponse<ReservationWebhook>> {
@@ -41,6 +48,7 @@ export class WebhooksResource {
     );
   }
 
+  /** @deprecated Reservation webhooks will be deprecated; use unified webhooks. */
   createReservationWebhook(
     payload: CreateReservationWebhookRequest
   ): Promise<ApiResponse<ReservationWebhook>> {
@@ -49,6 +57,7 @@ export class WebhooksResource {
     });
   }
 
+  /** @deprecated Reservation webhooks will be deprecated; use unified webhooks. */
   updateReservationWebhook(
     webhookId: number | string,
     payload: UpdateReservationWebhookRequest
@@ -62,6 +71,7 @@ export class WebhooksResource {
     );
   }
 
+  /** @deprecated Reservation webhooks will be deprecated; use unified webhooks. */
   deleteReservationWebhook(
     webhookId: number | string
   ): Promise<ApiResponse<unknown> | undefined> {
@@ -71,12 +81,16 @@ export class WebhooksResource {
     );
   }
 
-  listConversationMessageWebhooks(): Promise<
-    ApiResponse<ConversationMessageWebhook[]>
-  > {
-    return this.client.request('GET', '/webhooks/conversationMessages');
+  /** @deprecated Conversation message webhooks will be deprecated; use unified webhooks. */
+  listConversationMessageWebhooks(
+    params?: WebhooksListParams
+  ): Promise<ApiResponse<ConversationMessageWebhook[]>> {
+    return this.client.request('GET', '/webhooks/conversationMessages', {
+      query: params,
+    });
   }
 
+  /** @deprecated Conversation message webhooks will be deprecated; use unified webhooks. */
   getConversationMessageWebhook(
     webhookId: number | string
   ): Promise<ApiResponse<ConversationMessageWebhook>> {
@@ -86,6 +100,7 @@ export class WebhooksResource {
     );
   }
 
+  /** @deprecated Conversation message webhooks will be deprecated; use unified webhooks. */
   createConversationMessageWebhook(
     payload: CreateConversationMessageWebhookRequest
   ): Promise<ApiResponse<ConversationMessageWebhook>> {
@@ -94,6 +109,7 @@ export class WebhooksResource {
     });
   }
 
+  /** @deprecated Conversation message webhooks will be deprecated; use unified webhooks. */
   updateConversationMessageWebhook(
     webhookId: number | string,
     payload: UpdateConversationMessageWebhookRequest
@@ -107,6 +123,7 @@ export class WebhooksResource {
     );
   }
 
+  /** @deprecated Conversation message webhooks will be deprecated; use unified webhooks. */
   deleteConversationMessageWebhook(
     webhookId: number | string
   ): Promise<ApiResponse<unknown> | undefined> {
@@ -129,6 +146,11 @@ export class WebhooksResource {
     );
   }
 
+  /**
+   * The endpoint receives every event. Failed deliveries are retried up to 3
+   * times within about an hour for connection errors, 5xx and 429 only; other
+   * 4xx answers are not retried. Acknowledge within 20 seconds.
+   */
   createUnifiedWebhook(
     payload: CreateUnifiedWebhookRequest
   ): Promise<ApiResponse<UnifiedWebhook>> {
