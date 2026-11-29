@@ -86,6 +86,8 @@ export class ReservationsResource {
   /**
    * Field-level audit trail, newest change first. The envelope carries
    * `count` (total) and `offset`; page with `limit` (max 500) and `offset`.
+   * An unknown reservation id is answered with HTTP 403 ("No reservation
+   * found"), not 404.
    */
   listLogs(
     reservationId: number | string,

@@ -725,6 +725,11 @@ export interface ReservationLogsListParams {
   offset?: number;
 }
 
+/**
+ * The reference lists three sources. Live responses (checked 2026-11-29)
+ * carried `reservation` for every entry, including price and payout fields,
+ * so the source does not separate financial from other changes.
+ */
 export type ReservationLogSource =
   | 'reservation'
   | 'financeStandardField'
